@@ -86,6 +86,23 @@
   .status{margin-top:14px;font-size:14px;color:var(--muted);min-height:20px}
   .status b{color:var(--text);font-weight:600}
   .status .plus{color:var(--accent);font-weight:700}
+  .reset-row{margin-top:14px;text-align:center}
+  .reset-btn{
+    background:none;border:none;color:var(--muted);
+    font-size:13px;font-weight:500;cursor:pointer;padding:6px 10px;border-radius:9px;
+  }
+  .reset-btn:active{background:#f0f2f5}
+  .reset-btn.armed{color:var(--accent);font-weight:600}
+  .banner{
+    margin-top:10px;background:#eaf2fb;color:#2f6fb3;
+    font-size:12.5px;text-align:center;padding:9px 12px;border-radius:11px;
+  }
+  .banner b{font-weight:700}
+  .lap-label{margin-top:5px;font-size:13px;color:var(--accent);font-weight:600}
+  .runtag{
+    display:inline-block;background:var(--accent);color:#fff;
+    font-size:10px;font-weight:700;line-height:1;padding:3px 5px;border-radius:5px;margin-right:6px;vertical-align:1px;
+  }
 
   /* ---- week chart card ---- */
   .range{text-align:center;font-size:13px;color:var(--muted);margin-bottom:6px}
@@ -179,7 +196,7 @@
 <body>
 <header>
   <h1>勉強トラッカー</h1>
-  <div class="sub">到達した問題番号を入れると、1日の問題数を記録します</div>
+  <div class="sub" id="sub">到達した問題番号を入れると、1日の問題数を記録します</div>
 </header>
 
 <div class="card">
@@ -189,6 +206,10 @@
     <button id="save">記録</button>
   </div>
   <div class="status" id="status"></div>
+  <div class="reset-row">
+    <button id="reset" class="reset-btn">🔄 リセット（新しい周・教材）</button>
+  </div>
+  <div class="banner" id="banner" hidden>次の記録から<b>新しい周</b>として計算します</div>
 </div>
 
 <div class="card">
@@ -216,6 +237,14 @@
 <details>
   <summary><span>設定 ・ 記録の編集</span><span class="cv">⌄</span></summary>
   <div class="settings-body">
+    <div class="field">
+      <label>現在の教材・周（メモ）</label>
+      <div class="inline">
+        <input id="label" type="text" placeholder="例: SAP 2周目 / DOP 1周目">
+        <button class="btn-sm" id="save-label">保存</button>
+      </div>
+      <div class="desc">見出しの下に表示されるだけのメモです。教材や周を切り替えたときに書き換えると分かりやすくなります。</div>
+    </div>
     <div class="field">
       <label>基準値（記録開始時点の到達番号）</label>
       <div class="inline">
@@ -259,9 +288,15 @@
     try{ var v = await storageGet(KEY); if(v){ state = JSON.parse(v); } }catch(e){}
     if(!state.entries) state.entries = {};
     if(typeof state.baseline !== "number") state.baseline = 0;
+    if(!Array.isArray(state.resets)) state.resets = [];   // dates that begin a new lap/material
+    if(typeof state.pendingReset !== "boolean") state.pendingReset = false;
+    if(typeof state.label !== "string") state.label = "";  // current material/lap memo
   }
   async function persist(){
-    try{ await storageSet(KEY, JSON.stringify({ baseline: state.baseline, entries: state.entries })); }catch(e){}
+    try{ await storageSet(KEY, JSON.stringify({
+      baseline: state.baseline, entries: state.entries,
+      resets: state.resets, pendingReset: state.pendingReset, label: state.label
+    })); }catch(e){}
   }
 
   // ---- date helpers ----
@@ -271,16 +306,29 @@
   function mondayOf(d){ var x=new Date(d); var w=(x.getDay()+6)%7; x.setDate(x.getDate()-w); x.setHours(0,0,0,0); return x; }
   function addDays(d,n){ var x=new Date(d); x.setDate(x.getDate()+n); return x; }
 
-  // ---- diff logic ----
+  // ---- diff logic (lap/material aware) ----
   function sortedDates(){ return Object.keys(state.entries).sort(); }
-  function cumulativeBefore(dateStr){
-    var ds=sortedDates(), prev=state.baseline;
-    for(var i=0;i<ds.length;i++){ if(ds[i]<dateStr) prev=state.entries[ds[i]]; else break; }
-    return prev;
+  function prevDateBefore(dateStr){
+    var ds=sortedDates(), p=null;
+    for(var i=0;i<ds.length;i++){ if(ds[i]<dateStr) p=ds[i]; else break; }
+    return p;
+  }
+  // a date "starts a new run" if explicitly reset, or if its number dropped vs the previous entry
+  function isRunStart(dateStr){
+    if(state.resets.indexOf(dateStr)!==-1) return true;
+    var pd=prevDateBefore(dateStr);
+    if(pd===null) return false; // first-ever entry: handled via baseline
+    return state.entries[dateStr] < state.entries[pd];
+  }
+  // the value we diff against (0 at a run start, baseline for the very first entry)
+  function beforeOf(dateStr){
+    if(isRunStart(dateStr)) return 0;
+    var pd=prevDateBefore(dateStr);
+    return pd===null ? state.baseline : state.entries[pd];
   }
   function dailyOf(dateStr){
     if(state.entries[dateStr]===undefined) return null;
-    return state.entries[dateStr]-cumulativeBefore(dateStr);
+    return state.entries[dateStr]-beforeOf(dateStr);
   }
   function lastRecord(){ var ds=sortedDates(); return ds.length?{date:ds[ds.length-1],cum:state.entries[ds[ds.length-1]]}:null; }
   function streak(){ var c=0,d=new Date(); while(state.entries[ymd(d)]!==undefined){ c++; d=addDays(d,-1);} return c; }
@@ -297,8 +345,9 @@
   function renderStatus(){
     var t=today(), st=$("status");
     if(state.entries[t]!==undefined){
-      var diff=dailyOf(t), before=cumulativeBefore(t);
-      st.innerHTML="今日: <span class='plus num'>+"+diff+"問</span> &nbsp;<b class='num'>"+before+" → "+state.entries[t]+"</b>";
+      var diff=dailyOf(t), before=beforeOf(t);
+      var tag = isRunStart(t) ? " <span class='plus'>新しい周</span>" : "";
+      st.innerHTML="今日: <span class='plus num'>+"+diff+"問</span> &nbsp;<b class='num'>"+before+" → "+state.entries[t]+"</b>"+tag;
     }else{
       var lr=lastRecord();
       st.innerHTML=lr?("前回 <b>"+lr.date.slice(5)+"</b> は <b class='num'>"+lr.cum+"問目</b>まで。今日の番号を記録しましょう。")
@@ -358,9 +407,10 @@
     log.innerHTML="";
     ds.forEach(function(k){
       var diff=dailyOf(k);
+      var mark = isRunStart(k) ? '<span class="runtag">周</span>' : '';
       log.insertAdjacentHTML("beforeend",
         '<div class="log-item"><span class="d num">'+k+'</span>'+
-        '<span class="c num">'+state.entries[k]+'問目</span>'+
+        '<span class="c num">'+mark+state.entries[k]+'問目</span>'+
         '<span class="df'+(diff>0?"":" zero")+' num">'+(diff>0?"+"+diff:diff)+'</span>'+
         '<button class="del" data-k="'+k+'">✕</button></div>');
     });
@@ -369,19 +419,53 @@
     });
   }
 
-  function renderAll(){ renderStatus(); renderChart(); renderLog(); $("baseline").placeholder=state.baseline; }
+  function renderAll(){
+    renderStatus(); renderChart(); renderLog();
+    $("baseline").placeholder=state.baseline;
+    // banner + reset button state
+    var t=today(), todayIsReset=state.resets.indexOf(t)!==-1;
+    $("banner").hidden = !state.pendingReset;
+    var rb=$("reset");
+    rb.classList.toggle("armed", state.pendingReset || todayIsReset);
+    rb.textContent = (state.pendingReset || todayIsReset) ? "🔄 リセット中（解除する）" : "🔄 リセット（新しい周・教材）";
+    // header label
+    var sub=$("sub");
+    if(state.label){ sub.textContent=state.label; sub.classList.add("lap-label"); }
+    else { sub.textContent="到達した問題番号を入れると、1日の問題数を記録します"; sub.classList.remove("lap-label"); }
+    if(document.activeElement!==$("label")) $("label").value=state.label;
+  }
 
   function toast(msg){ var t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(function(){t.classList.remove("show");},1800); }
 
   async function doSave(){
     var raw=$("num").value.trim(); if(raw==="") return;
     var v=parseInt(raw,10); if(isNaN(v)||v<0){ toast("正しい数字を入れてください"); return; }
-    var t=today(), before=cumulativeBefore(t);
-    if(sortedDates().length && state.entries[t]===undefined && v<before){ toast("前回("+before+")より小さい値です"); }
+    var t=today();
+    // apply a pending reset: this entry begins a new lap/material
+    if(state.pendingReset){
+      if(state.resets.indexOf(t)===-1) state.resets.push(t);
+      state.pendingReset=false;
+    }
     state.entries[t]=v;
-    if(sortedDates().length===1) state.baseline=v;
     await persist(); $("num").value=""; $("num").blur(); weekOffset=0; renderAll();
-    var diff=dailyOf(t); toast(diff>0?("記録しました  +"+diff+"問"):"記録しました");
+    var diff=dailyOf(t);
+    if(isRunStart(t) && sortedDates().length>1) toast("新しい周として記録  +"+diff+"問");
+    else toast(diff>0?("記録しました  +"+diff+"問"):"記録しました");
+  }
+
+  async function doReset(){
+    state.pendingReset=!state.pendingReset;
+    // if today already has an entry, toggle today's reset flag directly
+    var t=today();
+    if(state.entries[t]!==undefined){
+      var i=state.resets.indexOf(t);
+      if(state.pendingReset && i===-1) state.resets.push(t);
+      if(!state.pendingReset && i!==-1) state.resets.splice(i,1);
+      state.pendingReset=false;
+    }
+    await persist(); renderAll();
+    toast(state.resets.indexOf(t)!==-1 ? "今日を新しい周にしました"
+          : state.pendingReset ? "次の記録から新しい周にします" : "リセットを取り消しました");
   }
 
   function exportData(){
@@ -398,6 +482,9 @@
         var obj=JSON.parse(r.result);
         if(!obj||typeof obj!=="object"||!obj.entries) throw 0;
         state.entries=obj.entries; state.baseline=typeof obj.baseline==="number"?obj.baseline:0;
+        state.resets=Array.isArray(obj.resets)?obj.resets:[];
+        state.label=typeof obj.label==="string"?obj.label:"";
+        state.pendingReset=false;
         await persist(); weekOffset=0; renderAll(); toast("インポートしました");
       }catch(e){ toast("ファイルを読み込めません"); }
     };
@@ -405,6 +492,7 @@
   }
 
   $("save").onclick=doSave;
+  $("reset").onclick=doReset;
   $("num").addEventListener("keydown",function(e){ if(e.key==="Enter") doSave(); });
   $("prev").onclick=function(){ weekOffset--; renderChart(); };
   $("next").onclick=function(){ if(weekOffset<0){ weekOffset++; renderChart(); } };
@@ -412,6 +500,9 @@
     var v=parseInt($("baseline").value.trim(),10);
     if(isNaN(v)||v<0){ toast("正しい数字を入れてください"); return; }
     state.baseline=v; $("baseline").value=""; await persist(); renderAll(); toast("基準値を更新しました");
+  };
+  $("save-label").onclick=async function(){
+    state.label=$("label").value.trim(); await persist(); renderAll(); toast("メモを保存しました");
   };
   $("export").onclick=exportData;
   $("import-btn").onclick=function(){ $("import-file").click(); };
