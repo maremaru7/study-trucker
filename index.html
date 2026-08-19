@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+<title>勉強トラッカー</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#f4f5f7">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="勉強トラッカー">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root{
+    --bg:#f4f5f7;
+    --surface:#ffffff;
+    --line:#ececef;
+    --grid:#eef0f3;
+    --text:#1c1c1e;
+    --muted:#8e8e93;
+    --muted2:#b8b8bd;
+    --accent:#5b9be3;      /* interactive: button, chevrons, active */
+    --bar:#7ea9e0;         /* bars */
+    --bar-today:#4f90e0;   /* today's bar */
+    --track:#ececef;
+    --shadow:0 1px 3px rgba(20,30,50,.06),0 1px 1px rgba(20,30,50,.04);
+    --sans:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Noto Sans JP","Segoe UI",sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:var(--sans);
+    line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+    padding:24px 16px 48px;
+    max-width:520px;margin:0 auto;
+    font-variant-numeric:tabular-nums;
+  }
+  .num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+
+  header{margin:0 4px 20px}
+  h1{font-size:22px;font-weight:700;margin:0;letter-spacing:-.02em}
+  .sub{color:var(--muted);font-size:13px;margin-top:3px}
+
+  .card{
+    background:var(--surface);
+    border-radius:18px;
+    padding:20px;
+    margin-bottom:14px;
+    box-shadow:var(--shadow);
+  }
+  .card-label{
+    font-size:13px;font-weight:600;color:var(--muted);
+    margin-bottom:14px;
+  }
+
+  /* ---- input ---- */
+  .input-row{display:flex;gap:10px;align-items:stretch}
+  .num-wrap{flex:1}
+  #num{
+    width:100%;
+    background:#f6f7f9;
+    border:1.5px solid #e9eaee;
+    border-radius:14px;
+    color:var(--text);
+    font-size:30px;font-weight:700;
+    padding:16px 14px;
+    text-align:center;
+    outline:none;
+    transition:border-color .15s,background .15s;
+    font-variant-numeric:tabular-nums;
+  }
+  #num:focus{border-color:var(--accent);background:#fff}
+  #num::placeholder{color:#c4c4c8;font-weight:600}
+  #save{
+    border:none;border-radius:14px;
+    background:var(--accent);color:#fff;
+    font-size:15px;font-weight:600;
+    padding:0 24px;cursor:pointer;
+    transition:transform .08s,opacity .15s;
+  }
+  #save:active{transform:scale(.96);opacity:.9}
+  .status{margin-top:14px;font-size:14px;color:var(--muted);min-height:20px}
+  .status b{color:var(--text);font-weight:600}
+  .status .plus{color:var(--accent);font-weight:700}
+
+  /* ---- week chart card ---- */
+  .range{text-align:center;font-size:13px;color:var(--muted);margin-bottom:6px}
+  .totrow{display:flex;align-items:center;justify-content:center;gap:18px;margin-bottom:2px}
+  .chev{
+    background:none;border:none;color:var(--accent);
+    font-size:26px;line-height:1;cursor:pointer;padding:6px 8px;
+    display:flex;align-items:center;
+  }
+  .chev:disabled{color:#d7dbe0;cursor:default}
+  .total{font-size:32px;font-weight:700;letter-spacing:-.02em;min-width:120px;text-align:center}
+  .total small{font-size:16px;font-weight:600;color:var(--muted);margin-left:2px}
+  .subline{text-align:center;font-size:13px;color:var(--muted);margin-bottom:18px}
+
+  .chart-wrap{position:relative;height:190px;margin:0 2px}
+  .grid{position:absolute;inset:0 0 22px 26px;pointer-events:none}
+  .gridline{position:absolute;left:0;right:0;border-top:1px solid var(--grid)}
+  .gridlabel{position:absolute;left:-26px;transform:translateY(-50%);width:22px;text-align:right;font-size:10px;color:var(--muted2)}
+  .bars{position:absolute;inset:0 0 22px 26px;display:flex;gap:8px;align-items:flex-end}
+  .col{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;position:relative}
+  .bar{
+    width:100%;max-width:30px;
+    background:var(--bar);border-radius:3px 3px 0 0;
+    min-height:2px;transition:height .4s cubic-bezier(.2,.8,.2,1);
+    position:relative;
+  }
+  .bar.today{background:var(--bar-today)}
+  .bar .v{
+    position:absolute;top:-18px;left:50%;transform:translateX(-50%);
+    font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap;
+  }
+  .labels{position:absolute;left:26px;right:0;bottom:0;height:20px;display:flex;gap:8px}
+  .lab{flex:1;text-align:center;font-size:11px;color:var(--muted)}
+  .lab.today{color:var(--accent);font-weight:700}
+
+  /* ---- stats ---- */
+  .stats{display:flex;margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+  .stat{flex:1;text-align:center;position:relative}
+  .stat + .stat::before{content:"";position:absolute;left:0;top:2px;bottom:2px;border-left:1px solid var(--line)}
+  .stat .n{font-size:20px;font-weight:700}
+  .stat .n.accent{color:var(--accent)}
+  .stat .k{font-size:11px;color:var(--muted);margin-top:4px}
+
+  /* ---- settings ---- */
+  details{background:var(--surface);border-radius:18px;box-shadow:var(--shadow);overflow:hidden}
+  summary{
+    list-style:none;cursor:pointer;padding:17px 20px;
+    font-size:14px;font-weight:600;color:var(--muted);
+    display:flex;justify-content:space-between;align-items:center;
+  }
+  summary::-webkit-details-marker{display:none}
+  summary .cv{transition:transform .2s;color:var(--muted2)}
+  details[open] summary .cv{transform:rotate(180deg)}
+  .settings-body{padding:4px 20px 20px}
+  .field{margin-top:12px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:8px}
+  .field .desc{font-size:11px;color:var(--muted2);margin-top:7px;line-height:1.55}
+  .inline{display:flex;gap:8px}
+  .inline input{
+    flex:1;background:#f6f7f9;border:1.5px solid #e9eaee;border-radius:11px;
+    color:var(--text);font-size:15px;font-weight:600;padding:11px 12px;outline:none;text-align:center;
+    font-variant-numeric:tabular-nums;
+  }
+  .inline input:focus{border-color:var(--accent);background:#fff}
+  .btn-sm{background:#f0f2f5;border:none;color:var(--text);border-radius:11px;padding:0 18px;font-size:13px;font-weight:600;cursor:pointer}
+  .btn-sm:active{background:#e6e9ee}
+  .io{display:flex;gap:8px;margin-top:18px}
+  .io button{flex:1;padding:12px;border-radius:11px;background:#f0f2f5;border:none;color:var(--text);font-size:13px;font-weight:600;cursor:pointer}
+  .io button:active{background:#e6e9ee}
+
+  .log{margin-top:18px}
+  .log-item{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .log-item:last-child{border-bottom:none}
+  .log-item .d{color:var(--muted);width:88px}
+  .log-item .c{color:var(--text);flex:1;font-weight:500}
+  .log-item .df{color:var(--accent);width:52px;text-align:right;font-weight:600}
+  .log-item .df.zero{color:var(--muted2)}
+  .log-item .del{background:none;border:none;color:var(--muted2);font-size:15px;cursor:pointer;padding:2px 6px}
+  .log-item .del:active{color:#ff6b6b}
+  .empty{color:var(--muted2);font-size:13px;text-align:center;padding:22px 0}
+
+  .toast{
+    position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(18px);
+    background:#2b3442;color:#fff;font-size:13px;font-weight:600;
+    padding:12px 20px;border-radius:12px;opacity:0;pointer-events:none;
+    transition:opacity .2s,transform .2s;z-index:10;box-shadow:0 8px 24px -8px rgba(0,0,0,.35);
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<header>
+  <h1>勉強トラッカー</h1>
+  <div class="sub">到達した問題番号を入れると、1日の問題数を記録します</div>
+</header>
+
+<div class="card">
+  <div class="card-label">今日は何問目まで？</div>
+  <div class="input-row">
+    <div class="num-wrap"><input id="num" type="number" inputmode="numeric" min="0" placeholder="0"></div>
+    <button id="save">記録</button>
+  </div>
+  <div class="status" id="status"></div>
+</div>
+
+<div class="card">
+  <div class="range" id="range"></div>
+  <div class="totrow">
+    <button class="chev" id="prev" aria-label="前の週">‹</button>
+    <div class="total num" id="total">0<small>問</small></div>
+    <button class="chev" id="next" aria-label="次の週">›</button>
+  </div>
+  <div class="subline" id="subline"></div>
+
+  <div class="chart-wrap">
+    <div class="grid" id="grid"></div>
+    <div class="bars" id="bars"></div>
+    <div class="labels" id="labels"></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="n accent num" id="s-total">0</div><div class="k">週合計</div></div>
+    <div class="stat"><div class="n num" id="s-avg">0</div><div class="k">1日平均</div></div>
+    <div class="stat"><div class="n num" id="s-streak">0</div><div class="k">連続日数</div></div>
+  </div>
+</div>
+
+<details>
+  <summary><span>設定 ・ 記録の編集</span><span class="cv">⌄</span></summary>
+  <div class="settings-body">
+    <div class="field">
+      <label>基準値（記録開始時点の到達番号）</label>
+      <div class="inline">
+        <input id="baseline" type="number" inputmode="numeric" min="0" placeholder="0">
+        <button class="btn-sm" id="save-baseline">更新</button>
+      </div>
+      <div class="desc">最初の記録日の「その日の問題数」は、この基準値との差で計算されます。途中から始めた場合は開始時の番号を入れてください。</div>
+    </div>
+    <div class="io">
+      <button id="export">エクスポート</button>
+      <button id="import-btn">インポート</button>
+      <input id="import-file" type="file" accept="application/json,.json" hidden>
+    </div>
+    <div class="log" id="log"></div>
+  </div>
+</details>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  var KEY = "study-tracker:v1";
+  var state = { baseline: 0, entries: {} };
+  var weekOffset = 0;
+
+  // ---- storage: @capacitor/preferences (native) -> localStorage (browser) ----
+  var mem = null;
+  function prefs(){ return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Preferences) || null; }
+  async function storageGet(key){
+    var p = prefs();
+    if(p){ var r = await p.get({ key: key }); return (r && r.value != null) ? r.value : null; }
+    try{ return window.localStorage.getItem(key); }catch(e){ return mem; }
+  }
+  async function storageSet(key, value){
+    var p = prefs();
+    if(p){ await p.set({ key: key, value: value }); return; }
+    try{ window.localStorage.setItem(key, value); }catch(e){ mem = value; }
+  }
+  async function load(){
+    try{ var v = await storageGet(KEY); if(v){ state = JSON.parse(v); } }catch(e){}
+    if(!state.entries) state.entries = {};
+    if(typeof state.baseline !== "number") state.baseline = 0;
+  }
+  async function persist(){
+    try{ await storageSet(KEY, JSON.stringify({ baseline: state.baseline, entries: state.entries })); }catch(e){}
+  }
+
+  // ---- date helpers ----
+  function pad(n){ return n<10 ? "0"+n : ""+n; }
+  function ymd(d){ return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
+  function today(){ return ymd(new Date()); }
+  function mondayOf(d){ var x=new Date(d); var w=(x.getDay()+6)%7; x.setDate(x.getDate()-w); x.setHours(0,0,0,0); return x; }
+  function addDays(d,n){ var x=new Date(d); x.setDate(x.getDate()+n); return x; }
+
+  // ---- diff logic ----
+  function sortedDates(){ return Object.keys(state.entries).sort(); }
+  function cumulativeBefore(dateStr){
+    var ds=sortedDates(), prev=state.baseline;
+    for(var i=0;i<ds.length;i++){ if(ds[i]<dateStr) prev=state.entries[ds[i]]; else break; }
+    return prev;
+  }
+  function dailyOf(dateStr){
+    if(state.entries[dateStr]===undefined) return null;
+    return state.entries[dateStr]-cumulativeBefore(dateStr);
+  }
+  function lastRecord(){ var ds=sortedDates(); return ds.length?{date:ds[ds.length-1],cum:state.entries[ds[ds.length-1]]}:null; }
+  function streak(){ var c=0,d=new Date(); while(state.entries[ymd(d)]!==undefined){ c++; d=addDays(d,-1);} return c; }
+  function niceCeil(v){
+    if(v<=5) return 5;
+    var p=Math.pow(10,Math.floor(Math.log10(v))), f=v/p;
+    var n = f<=1?1:f<=2?2:f<=5?5:10;
+    return n*p;
+  }
+
+  var $=function(id){return document.getElementById(id);};
+  var DOW=["月","火","水","木","金","土","日"];
+
+  function renderStatus(){
+    var t=today(), st=$("status");
+    if(state.entries[t]!==undefined){
+      var diff=dailyOf(t), before=cumulativeBefore(t);
+      st.innerHTML="今日: <span class='plus num'>+"+diff+"問</span> &nbsp;<b class='num'>"+before+" → "+state.entries[t]+"</b>";
+    }else{
+      var lr=lastRecord();
+      st.innerHTML=lr?("前回 <b>"+lr.date.slice(5)+"</b> は <b class='num'>"+lr.cum+"問目</b>まで。今日の番号を記録しましょう。")
+                     :"最初の記録を入れると、翌日から1日の問題数が出ます。";
+    }
+  }
+
+  function renderChart(){
+    var base=mondayOf(addDays(new Date(),weekOffset*7)), t=today();
+    var days=[], vals=[];
+    for(var i=0;i<7;i++){
+      var d=addDays(base,i), key=ymd(d), v=dailyOf(key);
+      if(v===null||v<0) v=0;
+      days.push({d:d,key:key,v:v,isToday:key===t}); vals.push(v);
+    }
+    var maxV=Math.max.apply(null,vals), gridMax=niceCeil(maxV||1);
+
+    // gridlines + y labels (0, 1/4, 1/2, 3/4, max)
+    var grid=$("grid"); grid.innerHTML="";
+    for(var g=0;g<=4;g++){
+      var val=Math.round(gridMax*g/4), topPct=100-(g*25);
+      grid.insertAdjacentHTML("beforeend",
+        '<div class="gridline" style="top:'+topPct+'%"></div>'+
+        '<div class="gridlabel num" style="top:'+topPct+'%">'+val+'</div>');
+    }
+
+    var bars=$("bars"); bars.innerHTML="";
+    days.forEach(function(day){
+      var h = day.v>0 ? Math.max(3, day.v/gridMax*100) : 0;
+      bars.insertAdjacentHTML("beforeend",
+        '<div class="col"><div class="bar'+(day.isToday?' today':'')+'" style="height:'+h+'%">'+
+        (day.v>0?'<span class="v num">'+day.v+'</span>':'')+'</div></div>');
+    });
+
+    var labels=$("labels"); labels.innerHTML="";
+    days.forEach(function(day){
+      labels.insertAdjacentHTML("beforeend",
+        '<div class="lab'+(day.isToday?' today':'')+'">'+DOW[(day.d.getDay()+6)%7]+'</div>');
+    });
+
+    var total=vals.reduce(function(a,b){return a+b;},0);
+    var active=vals.filter(function(v){return v>0;}).length;
+    $("total").innerHTML=total+'<small>問</small>';
+    $("s-total").textContent=total;
+    $("s-avg").textContent=active?Math.round(total/active):0;
+    $("s-streak").textContent=streak();
+
+    var end=addDays(base,6);
+    $("range").textContent=(base.getMonth()+1)+"/"+base.getDate()+" – "+(end.getMonth()+1)+"/"+end.getDate();
+    $("subline").textContent=weekOffset===0?"今週":(weekOffset<0?(-weekOffset)+"週間前":"");
+    $("next").disabled=weekOffset>=0;
+  }
+
+  function renderLog(){
+    var log=$("log"), ds=sortedDates().slice().reverse();
+    if(!ds.length){ log.innerHTML='<div class="empty">まだ記録がありません</div>'; return; }
+    log.innerHTML="";
+    ds.forEach(function(k){
+      var diff=dailyOf(k);
+      log.insertAdjacentHTML("beforeend",
+        '<div class="log-item"><span class="d num">'+k+'</span>'+
+        '<span class="c num">'+state.entries[k]+'問目</span>'+
+        '<span class="df'+(diff>0?"":" zero")+' num">'+(diff>0?"+"+diff:diff)+'</span>'+
+        '<button class="del" data-k="'+k+'">✕</button></div>');
+    });
+    Array.prototype.forEach.call(log.querySelectorAll(".del"),function(b){
+      b.onclick=async function(){ delete state.entries[b.getAttribute("data-k")]; await persist(); renderAll(); };
+    });
+  }
+
+  function renderAll(){ renderStatus(); renderChart(); renderLog(); $("baseline").placeholder=state.baseline; }
+
+  function toast(msg){ var t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(function(){t.classList.remove("show");},1800); }
+
+  async function doSave(){
+    var raw=$("num").value.trim(); if(raw==="") return;
+    var v=parseInt(raw,10); if(isNaN(v)||v<0){ toast("正しい数字を入れてください"); return; }
+    var t=today(), before=cumulativeBefore(t);
+    if(sortedDates().length && state.entries[t]===undefined && v<before){ toast("前回("+before+")より小さい値です"); }
+    state.entries[t]=v;
+    if(sortedDates().length===1) state.baseline=v;
+    await persist(); $("num").value=""; $("num").blur(); weekOffset=0; renderAll();
+    var diff=dailyOf(t); toast(diff>0?("記録しました  +"+diff+"問"):"記録しました");
+  }
+
+  function exportData(){
+    var blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
+    var url=URL.createObjectURL(blob), a=document.createElement("a");
+    a.href=url; a.download="study-tracker-"+today()+".json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){URL.revokeObjectURL(url);},500); toast("エクスポートしました");
+  }
+  function importData(file){
+    var r=new FileReader();
+    r.onload=async function(){
+      try{
+        var obj=JSON.parse(r.result);
+        if(!obj||typeof obj!=="object"||!obj.entries) throw 0;
+        state.entries=obj.entries; state.baseline=typeof obj.baseline==="number"?obj.baseline:0;
+        await persist(); weekOffset=0; renderAll(); toast("インポートしました");
+      }catch(e){ toast("ファイルを読み込めません"); }
+    };
+    r.readAsText(file);
+  }
+
+  $("save").onclick=doSave;
+  $("num").addEventListener("keydown",function(e){ if(e.key==="Enter") doSave(); });
+  $("prev").onclick=function(){ weekOffset--; renderChart(); };
+  $("next").onclick=function(){ if(weekOffset<0){ weekOffset++; renderChart(); } };
+  $("save-baseline").onclick=async function(){
+    var v=parseInt($("baseline").value.trim(),10);
+    if(isNaN(v)||v<0){ toast("正しい数字を入れてください"); return; }
+    state.baseline=v; $("baseline").value=""; await persist(); renderAll(); toast("基準値を更新しました");
+  };
+  $("export").onclick=exportData;
+  $("import-btn").onclick=function(){ $("import-file").click(); };
+  $("import-file").onchange=function(e){ if(e.target.files[0]) importData(e.target.files[0]); e.target.value=""; };
+
+  (async function(){
+    // ask the browser to keep our data (resists eviction when storage is low)
+    try{ if(navigator.storage && navigator.storage.persist){ await navigator.storage.persist(); } }catch(e){}
+    await load(); renderAll();
+  })();
+
+  // offline support
+  if("serviceWorker" in navigator){
+    window.addEventListener("load", function(){
+      navigator.serviceWorker.register("sw.js").catch(function(){});
+    });
+  }
+})();
+</script>
+</body>
+</html>
